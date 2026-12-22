@@ -1,13 +1,8 @@
+import os
+
+from dotenv import load_dotenv
 from sqlalchemy import create_engine
 
-DATABASE_URL = (
-    "postgresql://postgres:soorya_123@localhost:5432/medical_rag_v2"
-)
+load_dotenv()
 
-engine = create_engine(
-    DATABASE_URL
-)
-
-print(
-    "Database Connected"
-)
+engine = create_engine(os.environ["DATABASE_URL"])

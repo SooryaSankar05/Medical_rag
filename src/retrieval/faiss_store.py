@@ -38,7 +38,5 @@ def search_faiss(index, query_embedding, top_k=3):
         top_k
     )
 
-    for i, idx in enumerate(indices[0]):
-        print(f"Score: {distances[0][i]:.4f}")
 
     return distances, indices

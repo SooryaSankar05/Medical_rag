@@ -24,6 +24,8 @@ from src.preprocessing.cleaner import (
     remove_references
 )
 
+from pathlib import Path
+
 import numpy as np
 
 
@@ -45,7 +47,7 @@ def add_pdf(pdf_path, user_id=None):
         text
     )
 
-    pdf_name = pdf_path.split("\\")[-1]
+    pdf_name = Path(pdf_path).name
 
     # =========================
     # Load Existing Metadata

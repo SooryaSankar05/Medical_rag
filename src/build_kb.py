@@ -53,6 +53,8 @@ index = build_faiss_index(
     embeddings
 )
 
+Path("data/vector_store").mkdir(parents=True, exist_ok=True)
+
 save_index(
     index,
     "data/vector_store/medical_index.faiss"

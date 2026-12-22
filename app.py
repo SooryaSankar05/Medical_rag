@@ -115,7 +115,7 @@ def show_signup_page():
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
-                except Exception as e:
+                except Exception:
                     st.error("Error creating account. Please try again.")
         else:
             st.error("Please fill in all fields")
@@ -141,7 +141,7 @@ def show_clear_chat():
             st.session_state.messages = []
             st.success("Chat history cleared!")
             st.rerun()
-        except Exception as e:
+        except Exception:
             st.error("Error clearing chat history")
 
 
@@ -171,7 +171,7 @@ with col3:
     if st.button("💾 Export"):
         if st.session_state.messages:
             # Create export content
-            export_text = f"Medical Literature Assistant - Chat History\n"
+            export_text = "Medical Literature Assistant - Chat History\n"
             export_text += f"User: {st.session_state.username}\n"
             export_text += f"Export Date: {st.session_state.get('export_date', 'N/A')}\n"
             export_text += "=" * 50 + "\n\n"

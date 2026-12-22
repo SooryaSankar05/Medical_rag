@@ -46,9 +46,6 @@ metadata = load_metadata(
     "data/vector_store/metadata.pkl"
 )
 
-# Print counts for debugging
-print(f"[DEBUG] FAISS index size: {index.ntotal}")
-print(f"[DEBUG] Metadata count: {len(metadata)}")
 
 bm25 = build_bm25(
     metadata

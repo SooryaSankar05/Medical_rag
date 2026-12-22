@@ -1,1 +1,13 @@
+bcrypt
+faiss-cpu
+google-genai
+langchain-text-splitters
+numpy
+psycopg[binary]
 pymupdf
+pytest
+python-dotenv
+rank-bm25
+sentence-transformers
+sqlalchemy
+streamlit
