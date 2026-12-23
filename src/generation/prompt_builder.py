@@ -1,3 +1,7 @@
+# Gemini is told to reply with exactly this, so the app can recognise it
+NO_ANSWER = "The papers do not contain the answer to this question."
+
+
 def build_prompt(question, chunks):
 
     context = "\n\n".join(chunks)
@@ -5,7 +9,7 @@ def build_prompt(question, chunks):
     return f"""
 You are an evidence-based medical research assistant.
 
-Answer ONLY from the supplied context. If the context does not contain the answer, say so and do not guess.
+Answer ONLY from the supplied context. If the context does not contain the answer, do not guess: reply with exactly this sentence and nothing else: {NO_ANSWER}
 
 Response format (adapt to available information):
 

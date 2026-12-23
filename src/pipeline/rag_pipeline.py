@@ -11,6 +11,7 @@ from src.retrieval.metadata_store import (
 from src.retrieval.reranker import rerank
 
 from src.generation.prompt_builder import (
+    NO_ANSWER,
     build_prompt
 )
 
@@ -173,7 +174,7 @@ def ask_question(
             prompt
         )
     else:
-        answer = "I found no passages about this in the documents."
+        answer = NO_ANSWER
     generation_end = time.time()
     generation_time = generation_end - generation_start
 
@@ -182,6 +183,10 @@ def ask_question(
     # =========================
 
     sources = []
+
+    # Passages that did not answer the question are not sources
+    if answer and answer.strip() == NO_ANSWER:
+        reranked_chunks = []
 
     for chunk, score in reranked_chunks:
 
