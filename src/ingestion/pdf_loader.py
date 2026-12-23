@@ -1,8 +1,11 @@
-import fitz
+from pathlib import Path
+
+import pymupdf
 
 
 def extract_text_from_pdf(pdf_path):
-    doc = fitz.open(pdf_path)
+    # Read first: a corrupt file would otherwise stay locked on Windows
+    doc = pymupdf.open(stream=Path(pdf_path).read_bytes(), filetype="pdf")
 
     pages_text = []
 

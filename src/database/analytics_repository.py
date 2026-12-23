@@ -50,25 +50,3 @@ def get_analytics_stats():
         }
     finally:
         session.close()
-
-
-def get_user_analytics(user_id):
-    """Get analytics for a specific user."""
-    session = Session()
-    try:
-        user_queries = session.query(func.count(QueryAnalytics.id)).filter_by(user_id=user_id).scalar()
-        
-        avg_retrieval_time = session.query(func.avg(QueryAnalytics.retrieval_time)).filter_by(user_id=user_id).scalar()
-        avg_generation_time = session.query(func.avg(QueryAnalytics.generation_time)).filter_by(user_id=user_id).scalar()
-        avg_total_time = session.query(func.avg(QueryAnalytics.total_time)).filter_by(user_id=user_id).scalar()
-        avg_confidence = session.query(func.avg(QueryAnalytics.confidence)).filter_by(user_id=user_id).scalar()
-        
-        return {
-            "user_queries": user_queries or 0,
-            "avg_retrieval_time": round(avg_retrieval_time, 3) if avg_retrieval_time else 0,
-            "avg_generation_time": round(avg_generation_time, 3) if avg_generation_time else 0,
-            "avg_total_time": round(avg_total_time, 3) if avg_total_time else 0,
-            "avg_confidence": round(avg_confidence, 3) if avg_confidence else 0
-        }
-    finally:
-        session.close()

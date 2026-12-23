@@ -1,479 +1,362 @@
+import os
+import traceback
+from datetime import date
+from pathlib import Path
+
 import streamlit as st
 
-from src.pipeline.rag_pipeline import (
-    ask_question
+from src.database.analytics_repository import (
+    get_analytics_stats,
+    save_query_analytics
 )
-import os
-from src.ingestion.add_pdf import (
-    add_pdf
+from src.database.chat_repository import clear_chat, load_chat, save_chat
+from src.database.document_repository import (
+    delete_document,
+    get_documents_by_user,
+    save_document
 )
+from src.database.error_repository import log_error
+from src.database.feedback_repository import save_feedback
 from src.database.user_repository import (
     create_user,
-    verify_user_credentials,
-    get_user_by_username
+    get_user_by_username,
+    verify_user_credentials
 )
-from src.database.chat_repository import (
-    save_chat,
-    load_chat,
-    clear_chat
-)
-from src.database.document_repository import (
-    save_document,
-    get_documents_by_user,
-    delete_document
-)
-from src.database.feedback_repository import (
-    save_feedback
-)
-from src.database.analytics_repository import (
-    save_query_analytics,
-    get_analytics_stats
-)
-from src.database.error_repository import (
-    log_error,
-    get_recent_errors
-)
-import traceback
+from src.ingestion.add_pdf import add_pdf
+from src.pipeline.rag_pipeline import ask_question, reload
 
-# =========================
-# Page Config
-# =========================
+EXAMPLES = [
+    "What is metformin?",
+    "How do SGLT2 inhibitors protect the heart and kidneys?",
+    "What are the side effects of GLP-1 receptor agonists?"
+]
 
 st.set_page_config(
     page_title="Medical Literature Assistant",
     page_icon="🩺",
-    layout="wide"
+    layout="centered"
 )
 
 # =========================
-# Session State
+# Login
 # =========================
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+def log_in(user):
+    st.session_state.user_id = user.id
+    st.session_state.username = user.username
+    st.session_state.messages = load_chat(user.id)
+    st.rerun()
 
-if "user_id" not in st.session_state:
-    st.session_state.user_id = None
-
-if "username" not in st.session_state:
-    st.session_state.username = None
-
-if "auth_page" not in st.session_state:
-    st.session_state.auth_page = "login"
-
-# =========================
-# Authentication Functions
-# =========================
 
 def show_login_page():
-    st.title("🩺 Medical Literature Assistant")
-    st.subheader("Login")
 
-    username = st.text_input("Username")
-    password = st.text_input("Password", type="password")
+    _, card, _ = st.columns([1, 4, 1])
 
-    if st.button("Login"):
-        if username and password:
-            if verify_user_credentials(username, password):
-                user = get_user_by_username(username)
-                st.session_state.user_id = user.id
-                st.session_state.username = user.username
-                st.session_state.auth_page = "authenticated"
-                
-                # Load chat history from database
-                st.session_state.messages = load_chat(user.id)
-                
-                st.success("Login successful!")
-                st.rerun()
-            else:
-                st.error("Invalid username or password")
-        else:
-            st.error("Please enter both username and password")
+    with card:
+        st.header("🩺 Medical Literature Assistant")
+        st.write("Ask questions about medical papers and see the page each answer came from.")
 
-    if st.button("Create an account"):
-        st.session_state.auth_page = "signup"
-        st.rerun()
+        with st.container(border=True):
+            login_tab, signup_tab = st.tabs(["Log in", "Sign up"])
 
+            with login_tab, st.form("login", border=False):
+                username = st.text_input("Username")
+                password = st.text_input("Password", type="password")
 
-def show_signup_page():
-    st.title("🩺 Medical Literature Assistant")
-    st.subheader("Sign Up")
+                if st.form_submit_button("Log in", type="primary", width="stretch"):
+                    if not username or not password:
+                        st.error("Enter your username and password.")
+                    elif verify_user_credentials(username, password):
+                        log_in(get_user_by_username(username))
+                    else:
+                        st.error("Wrong username or password.")
 
-    username = st.text_input("Username")
-    password = st.text_input("Password", type="password")
-    confirm_password = st.text_input("Confirm Password", type="password")
+            with signup_tab, st.form("signup", border=False):
+                username = st.text_input("Username")
+                password = st.text_input("Password", type="password")
+                confirm = st.text_input("Confirm password", type="password")
 
-    if st.button("Sign Up"):
-        if username and password and confirm_password:
-            if password != confirm_password:
-                st.error("Passwords do not match")
-            else:
-                try:
-                    create_user(username, password)
-                    st.success("Account created successfully! Please login.")
-                    st.session_state.auth_page = "login"
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
-                except Exception:
-                    st.error("Error creating account. Please try again.")
-        else:
-            st.error("Please fill in all fields")
+                if st.form_submit_button("Create account", type="primary", width="stretch"):
+                    user = None
 
-    if st.button("Back to Login"):
-        st.session_state.auth_page = "login"
-        st.rerun()
+                    if not username or not password:
+                        st.error("Choose a username and password.")
+                    elif password != confirm:
+                        st.error("The passwords do not match.")
+                    else:
+                        try:
+                            user = create_user(username, password)
+                        except ValueError as e:
+                            st.error(str(e))
+                        except Exception:
+                            st.error("Could not create the account. Please try again.")
+
+                    if user:
+                        log_in(user)
+
+        st.caption("A student project for exploring research papers. Not medical advice.")
 
 
-def show_logout():
-    if st.button("Logout"):
-        st.session_state.user_id = None
-        st.session_state.username = None
-        st.session_state.auth_page = "login"
-        st.session_state.messages = []
-        st.rerun()
-
-
-def show_clear_chat():
-    if st.button("Clear Chat History"):
-        try:
-            clear_chat(st.session_state.user_id)
-            st.session_state.messages = []
-            st.success("Chat history cleared!")
-            st.rerun()
-        except Exception:
-            st.error("Error clearing chat history")
-
-
-# =========================
-# Authentication Flow
-# =========================
-
-if not st.session_state.user_id:
-    if st.session_state.auth_page == "login":
-        show_login_page()
-    elif st.session_state.auth_page == "signup":
-        show_signup_page()
+if not st.session_state.get("user_id"):
+    show_login_page()
     st.stop()
 
+user_id = st.session_state.user_id
+messages = st.session_state.messages
+
 # =========================
-# Main App (Authenticated)
+# Chat
 # =========================
 
-st.title("🩺 Medical Literature Assistant")
+def record_feedback(chat_id, key):
+    rating = st.session_state[key]  # 1 is thumbs up, 0 is down, None is cleared
+    if rating is None:
+        return
+    try:
+        save_feedback(user_id, chat_id, bool(rating))
+        st.toast("Thanks for your feedback!")
+    except Exception as e:
+        st.toast(f"Could not save your feedback: {e}")
 
-col1, col2, col3, col4 = st.columns([5, 1, 1, 1])
-with col1:
-    st.write(f"Welcome, {st.session_state.username}!")
-with col2:
-    show_clear_chat()
-with col3:
-    if st.button("💾 Export"):
-        if st.session_state.messages:
-            # Create export content
-            export_text = "Medical Literature Assistant - Chat History\n"
-            export_text += f"User: {st.session_state.username}\n"
-            export_text += f"Export Date: {st.session_state.get('export_date', 'N/A')}\n"
-            export_text += "=" * 50 + "\n\n"
 
-            for idx, message in enumerate(reversed(st.session_state.messages), 1):
-                export_text += f"--- Q&A {idx} ---\n"
-                export_text += f"Question: {message['question']}\n"
-                export_text += f"Answer: {message['answer']}\n"
-                if message.get("confidence") is not None:
-                    export_text += f"Confidence: {message['confidence']}\n"
-                export_text += f"Sources: {len(message['sources'])} source(s)\n"
-                for source in message['sources']:
-                    page_info = f" | Page {source.get('page', 'N/A')}" if source.get('page') else ""
-                    export_text += f"  - {source['pdf']} | Chunk {source['chunk']}{page_info}\n"
-                export_text += "\n"
+def show_answer(message):
 
-            st.download_button(
-                label="Download TXT",
-                data=export_text,
-                file_name=f"chat_history_{st.session_state.username}_{st.session_state.get('export_date', 'export')}.txt",
-                mime="text/plain"
+    with st.chat_message("assistant", avatar="🩺"):
+        st.markdown(message["answer"])
+
+        if message["sources"]:
+            st.caption("Sources")
+
+            with st.container(horizontal=True):
+                for source in message["sources"]:
+                    page = f"p. {source['page']} · " if source.get("page") else ""
+
+                    with st.popover(f"{page}{Path(source['pdf']).stem}", icon=":material/description:"):
+                        st.caption(f"{page}{source['pdf']}")
+                        st.text(source.get("text") or source["preview"])
+
+        if message.get("db_id"):
+            key = f"feedback_{message['db_id']}"
+            st.feedback(
+                "thumbs",
+                key=key,
+                on_change=record_feedback,
+                args=(message["db_id"], key)
             )
+
+
+def answer_question(question):
+    """Ask, save and return the message, or None if it failed."""
+
+    try:
+        with st.spinner("Searching the papers..."):
+            answer, sources, confidence, timing = ask_question(
+                question, messages, user_id
+            )
+    except Exception as e:
+        st.error(f"Something went wrong: {e}")
+        log_error(user_id, "QueryError", str(e), traceback.format_exc())
+        return None
+
+    # Gemini failed or returned nothing
+    if not answer:
+        answer = "I could not generate an answer. Please try again."
+        confidence = 0.0
+        timing = {"retrieval_time": 0, "generation_time": 0, "total_time": 0}
+
+    message = {
+        "question": question,
+        "answer": answer,
+        "sources": sources,
+        "confidence": confidence
+    }
+    messages.append(message)
+
+    try:
+        message["db_id"] = save_chat(
+            user_id, question, answer, sources, confidence
+        ).id
+    except Exception as e:
+        st.error(f"This answer could not be saved: {e}")
+        log_error(user_id, "DatabaseError", str(e), traceback.format_exc())
+        return message
+
+    try:
+        save_query_analytics(
+            user_id,
+            question,
+            confidence=confidence,
+            num_sources=len(sources),
+            **timing
+        )
+    except Exception as e:
+        print(f"Error saving analytics: {e}")
+
+    return message
+
+
+def pick_example(example):
+    st.session_state.example = example
+
+
+st.title("Medical Literature Assistant")
+st.caption("Answers come only from the papers. Not medical advice.")
+
+question = (
+    st.chat_input("Ask about your papers...")
+    or st.session_state.pop("example", None)
+)
+
+for message in messages:
+    with st.chat_message("user", avatar=":material/person:"):
+        st.markdown(message["question"])
+    show_answer(message)
+
+if question:
+    with st.chat_message("user", avatar=":material/person:"):
+        st.markdown(question)
+
+    message = answer_question(question)
+    if message:
+        show_answer(message)
+
+elif not messages:
+    st.subheader("What would you like to know?")
+    for example in EXAMPLES:
+        st.button(example, on_click=pick_example, args=(example,), width="stretch")
+
+# =========================
+# Sidebar
+# =========================
+
+def upload(uploaded_file):
+
+    filename = os.path.basename(uploaded_file.name.replace("\\", "/"))
+    save_path = os.path.join("data/uploads", str(user_id), filename)
+
+    try:
+        document = save_document(user_id, filename, save_path)
+    except ValueError:
+        st.info(f"{filename} is already uploaded.")
+        return
+    except Exception as e:
+        st.error(f"Could not save {filename}: {e}")
+        return
+
+    try:
+        with st.spinner("Reading the PDF..."):
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            with open(save_path, "wb") as f:
+                f.write(uploaded_file.getbuffer())
+            add_pdf(save_path, user_id)
+    except Exception as e:
+        delete_document(document.id, user_id)
+        st.error(f"Could not add {filename}: {e}")
+        log_error(user_id, "UploadError", str(e), traceback.format_exc())
+    else:
+        reload()
+        st.success(f"{filename} is ready to search.")
+
+
+@st.dialog("Clear chat?")
+def confirm_clear():
+
+    st.write("This deletes all your questions and answers.")
+
+    if st.button("Delete my chat", type="primary"):
+        try:
+            clear_chat(user_id)
+        except Exception as e:
+            st.error(f"Could not clear the chat: {e}")
         else:
-            st.warning("No chat history to export.")
-with col4:
-    show_logout()
+            st.session_state.messages = []
+            st.rerun()
 
-st.divider()
 
-question = st.text_input(
-    "Ask a medical question:"
-)
+def export_text():
 
-# =========================
-# Search Button
-# =========================
+    lines = [
+        "Medical Literature Assistant - Chat History",
+        f"User: {st.session_state.username}",
+        f"Export Date: {date.today().isoformat()}",
+        ""
+    ]
 
-if st.button("Search"):
+    for message in messages:
+        lines += [f"Question: {message['question']}", f"Answer: {message['answer']}", "Sources:"]
+        for source in message["sources"]:
+            page = f", page {source['page']}" if source.get("page") else ""
+            lines.append(f"  - {source['pdf']}{page}")
+        lines.append("")
 
-    if question:
+    return "\n".join(lines)
 
-        with st.spinner(
-            "Searching medical literature..."
-        ):
 
-            try:
-                answer, sources, confidence, timing = ask_question(
-                question,
-                st.session_state.messages,
-                st.session_state.user_id
-            )
+# Drawn after the chat, so the export and stats include the newest answer
+with st.sidebar:
 
-                # Fallback for None or failed answer
-                if not answer or answer == "Gemini request failed." or answer == "The language model is temporarily unavailable. Please try again.":
-                    answer = "I could not generate an answer from the retrieved context."
-                    confidence = 0.0
-                    timing = {"retrieval_time": 0, "generation_time": 0, "total_time": 0}
+    st.subheader(f"Hello, {st.session_state.username}")
 
-                # Save Conversation
-                message = {
-                    "question": question,
-                    "answer": answer,
-                    "sources": sources,
-                    "confidence": confidence
-                }
-                st.session_state.messages.append(message)
+    st.markdown("**Your documents**")
+    document_list = st.container()
 
-                # Save to database
+    # The form empties itself on submit, so a deleted PDF is not uploaded again
+    with st.form("upload_pdf", clear_on_submit=True):
+        uploaded_file = st.file_uploader("Add a PDF", type=["pdf"])
+        submitted = st.form_submit_button("Add to my documents", width="stretch")
+
+    if submitted and uploaded_file:
+        upload(uploaded_file)
+
+    with document_list:
+        documents = get_documents_by_user(user_id)
+
+        if not documents:
+            st.caption("None yet. The shared papers are always searched.")
+
+        for doc in documents:
+            name, remove = st.columns([5, 1], vertical_alignment="center")
+            name.text(doc.filename)
+
+            if remove.button(
+                "",
+                key=f"delete_{doc.id}",
+                icon=":material/close:",
+                type="tertiary",
+                help=f"Delete {doc.filename}"
+            ):
                 try:
-                    chat = save_chat(
-                        st.session_state.user_id,
-                        question,
-                        answer,
-                        sources,
-                        confidence
-                    )
-                    # Store db_id for feedback
-                    message["db_id"] = chat.id
-                    
-                    # Save query analytics
-                    try:
-                        save_query_analytics(
-                            st.session_state.user_id,
-                            question,
-                            retrieval_time=timing.get("retrieval_time"),
-                            generation_time=timing.get("generation_time"),
-                            total_time=timing.get("total_time"),
-                            confidence=confidence,
-                            num_sources=len(sources)
-                        )
-                    except Exception as e:
-                        print(f"Error saving analytics: {e}")
+                    delete_document(doc.id, user_id)
                 except Exception as e:
-                    st.error(f"Error saving chat to database: {e}")
-                    log_error(st.session_state.user_id, "DatabaseError", str(e), traceback.format_exc())
-            except Exception as e:
-                st.error(f"An error occurred: {e}")
-                log_error(st.session_state.user_id, "QueryError", str(e), traceback.format_exc())
+                    st.error(f"Could not delete {doc.filename}: {e}")
+                else:
+                    st.rerun()
 
-# =========================
-# Chat History
-# =========================
+    st.divider()
 
-if st.session_state.messages:
-
-    st.header("Conversation")
-
-    for message in reversed(
-        st.session_state.messages
-    ):
-
-        with st.container():
-
-            st.subheader("Question")
-
-            st.write(
-                message["question"]
-            )
-
-            st.subheader("Answer")
-
-            st.write(
-                message["answer"]
-            )
-
-            # Display confidence score if available
-            if message.get("confidence") is not None:
-                st.caption(
-                    f"Confidence Score: {message['confidence']}"
-                )
-
-            # Feedback buttons
-            col_like, col_dislike = st.columns([1, 1])
-            with col_like:
-                if st.button("👍", key=f"like_{message.get('id', id(message))}"):
-                    try:
-                        save_feedback(st.session_state.user_id, message.get('db_id'), True)
-                        st.success("Thanks for your feedback!")
-                    except Exception as e:
-                        st.error(f"Error saving feedback: {e}")
-            with col_dislike:
-                if st.button("👎", key=f"dislike_{message.get('id', id(message))}"):
-                    try:
-                        save_feedback(st.session_state.user_id, message.get('db_id'), False)
-                        st.success("Thanks for your feedback!")
-                    except Exception as e:
-                        st.error(f"Error saving feedback: {e}")
-
-            st.subheader("Sources")
-
-            for source in message["sources"]:
-
-                # Build source label with page number if available
-                page_info = f" | Page {source.get('page', 'N/A')}" if source.get('page') else ""
-                source_label = f"{source['pdf']} | Chunk {source['chunk']}{page_info}"
-
-                with st.expander(source_label):
-
-                    st.write(
-                        f"Reranker Score: {source['score']}"
-                    )
-
-                    # Show full chunk text if available
-                    if source.get('text'):
-                        st.text_area(
-                            "Chunk Text",
-                            source['text'],
-                            height=200,
-                            key=f"chunk_{source['chunk']}"
-                        )
-                    else:
-                        st.write(
-                            source["preview"]
-                        )
-
-            st.divider()
-
-# =========================
-# PDF Upload
-# =========================
-
-st.header("Upload PDF")
-
-uploaded_file = st.file_uploader(
-    "Upload PDF",
-    type=["pdf"]
-)
-
-if uploaded_file:
-
-    save_path = os.path.join(
-        "data/raw",
-        uploaded_file.name
+    st.download_button(
+        "Export chat",
+        export_text(),
+        file_name=f"chat_history_{date.today().isoformat()}.txt",
+        icon=":material/download:",
+        on_click="ignore",
+        disabled=not messages,
+        width="stretch"
     )
 
-    # Check if document already exists for this user
-    existing_docs = get_documents_by_user(st.session_state.user_id)
-    doc_exists = any(doc.filename == uploaded_file.name for doc in existing_docs)
+    if st.button("Clear chat", icon=":material/delete:", disabled=not messages, width="stretch"):
+        confirm_clear()
 
-    if not doc_exists:
-        with open(
-            save_path,
-            "wb"
-        ) as f:
+    if st.button("Log out", icon=":material/logout:", width="stretch"):
+        st.session_state.clear()
+        st.rerun()
 
-            f.write(
-                uploaded_file.getbuffer()
-            )
-
-        with st.spinner(
-            "Processing PDF..."
-        ):
-
-            print("[INGESTION] Processing new PDF upload")
-            add_pdf(
-                save_path,
-                st.session_state.user_id
-            )
-
-        # Save document metadata to database
-        try:
-            save_document(
-                st.session_state.user_id,
-                uploaded_file.name,
-                save_path
-            )
-        except ValueError as e:
-            st.error(str(e))
-            st.stop()
-        except Exception as e:
-            st.error(f"Error saving document metadata: {e}")
-            st.stop()
-
-        st.success(
-            f"{uploaded_file.name} added to knowledge base."
-        )
-    else:
-        st.info(f"Document '{uploaded_file.name}' already uploaded.")
-
-# =========================
-# Document Listing
-# =========================
-
-st.header("Your Documents")
-
-documents = get_documents_by_user(st.session_state.user_id)
-
-if documents:
-    for doc in documents:
-        with st.container():
-            col1, col2 = st.columns([4, 1])
-            with col1:
-                st.write(f"**{doc.filename}**")
-                st.caption(f"Uploaded: {doc.uploaded_at.strftime('%Y-%m-%d %H:%M')}")
-            with col2:
-                if st.button("Delete", key=f"delete_{doc.id}"):
-                    try:
-                        delete_document(doc.id, st.session_state.user_id)
-                        st.success("Document deleted!")
-                        st.rerun()
-                    except PermissionError as e:
-                        st.error(str(e))
-                    except Exception as e:
-                        st.error(f"Error deleting document: {e}")
-            st.divider()
-else:
-    st.write("No documents uploaded yet.")
-
-# =========================
-# Admin Dashboard
-# =========================
-
-st.divider()
-st.header("📊 System Analytics")
-
-try:
-    stats = get_analytics_stats()
-    
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric("Total Queries", stats["total_queries"])
-    with col2:
-        st.metric("Avg Retrieval Time", f"{stats['avg_retrieval_time']}s")
-    with col3:
-        st.metric("Avg Generation Time", f"{stats['avg_generation_time']}s")
-    with col4:
-        st.metric("Avg Confidence", stats["avg_confidence"])
-    
-    # Recent Errors
-    st.subheader("Recent Errors")
     try:
-        recent_errors = get_recent_errors(limit=5)
-        if recent_errors:
-            for error in recent_errors:
-                with st.expander(f"{error.error_type} - {error.created_at.strftime('%Y-%m-%d %H:%M')}"):
-                    st.write(f"**Error:** {error.error_message}")
-                    if error.stack_trace:
-                        with st.expander("Stack Trace"):
-                            st.code(error.stack_trace)
-        else:
-            st.info("No recent errors")
+        stats = get_analytics_stats()
+        if stats["total_queries"]:
+            st.caption(
+                f"All users: {stats['total_queries']} questions, "
+                f"{stats['avg_total_time']:.1f}s average answer time"
+            )
     except Exception as e:
-        st.error(f"Error loading error logs: {e}")
-except Exception as e:
-    st.error(f"Error loading analytics: {e}")
+        print(f"Error loading analytics: {e}")

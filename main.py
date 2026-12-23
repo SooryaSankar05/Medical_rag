@@ -12,7 +12,7 @@ answer, sources, confidence, timing = ask_question(
 
 print("\nANSWER:\n")
 
-print(answer)
+print(answer or "Gemini request failed.")
 
 print(f"\nConfidence Score: {confidence}")
 print(f"Retrieval Time: {timing['retrieval_time']}s")

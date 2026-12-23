@@ -1,124 +1,32 @@
-from src.ingestion.pdf_loader import (
-    extract_text_from_pdf
-)
-
-from src.chunking.text_splitter import (
-    split_text
-)
-
-from src.embeddings.chunk_embedder import (
-    create_chunk_embeddings
-)
-
-from src.retrieval.faiss_store import (
-    load_index,
-    save_index
-)
-
-from src.retrieval.metadata_store import (
-    load_metadata,
-    save_metadata
-)
-
-from src.preprocessing.cleaner import (
-    remove_references
-)
-
 from pathlib import Path
 
 import numpy as np
 
+from src.chunking.text_splitter import split_text
+from src.embeddings.chunk_embedder import create_chunk_embeddings
+from src.ingestion.pdf_loader import extract_text_from_pdf
+from src.preprocessing.cleaner import remove_references
+from src.retrieval.metadata_store import STORE_LOCK, load_store, save_store
+
 
 def add_pdf(pdf_path, user_id=None):
 
-    print(
-        f"Processing: {pdf_path}"
-    )
+    pages = remove_references(extract_text_from_pdf(pdf_path))
+    chunks = split_text(pages, Path(pdf_path).name, user_id=user_id)
 
-    # =========================
-    # Extract Text
-    # =========================
+    if not chunks:
+        raise ValueError("No readable text in this PDF")
 
-    text = extract_text_from_pdf(
-        pdf_path
-    )
+    embeddings = np.array(create_chunk_embeddings(chunks), dtype=np.float32)
 
-    text = remove_references(
-        text
-    )
+    with STORE_LOCK:
+        index, metadata = load_store()
 
-    pdf_name = Path(pdf_path).name
+        for chunk in chunks:
+            chunk["chunk_id"] += len(metadata)
 
-    # =========================
-    # Load Existing Metadata
-    # =========================
+        index.add(embeddings)
+        metadata.extend(chunks)
+        save_store(index, metadata)
 
-    metadata = load_metadata(
-        "data/vector_store/metadata.pkl"
-    )
-
-    next_chunk_id = len(
-        metadata
-    )
-
-    # =========================
-    # Chunking
-    # =========================
-
-    chunks = split_text(
-        text,
-        pdf_name,
-        start_chunk_id=next_chunk_id,
-        user_id=user_id
-    )
-
-    # =========================
-    # Embeddings
-    # =========================
-
-    embeddings = create_chunk_embeddings(
-        chunks
-    )
-
-    embeddings = np.array(
-        embeddings,
-        dtype=np.float32
-    )
-
-    # =========================
-    # Load Existing FAISS
-    # =========================
-
-    index = load_index(
-        "data/vector_store/medical_index.faiss"
-    )
-
-    index.add(
-        embeddings
-    )
-
-    save_index(
-        index,
-        "data/vector_store/medical_index.faiss"
-    )
-
-    # =========================
-    # Update Metadata
-    # =========================
-
-    metadata.extend(
-        chunks
-    )
-
-    save_metadata(
-        metadata,
-        "data/vector_store/metadata.pkl"
-    )
-
-    print(
-        f"Added {len(chunks)} chunks"
-    )
-
-    print(
-        f"Total Chunks: {len(metadata)}"
-    )
+    print(f"Added {len(chunks)} chunks")

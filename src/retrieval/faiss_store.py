@@ -26,17 +26,24 @@ def load_index(path):
     return faiss.read_index(path)
 
 
-def search_faiss(index, query_embedding, top_k=3):
+def search_faiss(index, query_embedding, top_k=3, allowed=None):
 
     query_embedding = np.array(
         [query_embedding],
         dtype=np.float32
     )
 
+    params = None
+    if allowed is not None:
+        params = faiss.SearchParameters(
+            sel=faiss.IDSelectorBatch(np.array(allowed, dtype=np.int64))
+        )
+
+    # Missing results come back as index -1
     distances, indices = index.search(
         query_embedding,
-        top_k
+        top_k,
+        params=params
     )
-
 
     return distances, indices

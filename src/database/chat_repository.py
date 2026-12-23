@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.database.db import engine
-from src.database.models import ChatHistory
+from src.database.models import ChatHistory, Feedback
 
 
 def convert_to_serializable(obj):
@@ -63,7 +63,8 @@ def load_chat(user_id):
         ).filter(
             ChatHistory.user_id == user_id
         ).order_by(
-            ChatHistory.created_at.desc()
+            ChatHistory.created_at.asc(),
+            ChatHistory.id.asc()
         ).all()
 
         result = []
@@ -88,6 +89,13 @@ def clear_chat(user_id):
     with Session(engine) as session:
 
         try:
+            # Feedback rows point at chats, so they must go first
+            session.query(
+                Feedback
+            ).filter(
+                Feedback.user_id == user_id
+            ).delete()
+
             session.query(
                 ChatHistory
             ).filter(

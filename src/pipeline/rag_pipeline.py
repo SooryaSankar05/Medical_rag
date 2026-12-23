@@ -1,12 +1,11 @@
 from src.embeddings.embedder import get_embedding
 
-from src.retrieval.faiss_store import (
-    load_index,
-    search_faiss
-)
+from src.retrieval.faiss_store import search_faiss
 
 from src.retrieval.metadata_store import (
-    load_metadata
+    STORE_LOCK,
+    load_store,
+    visible_ids
 )
 
 from src.retrieval.reranker import rerank
@@ -35,21 +34,18 @@ from src.retrieval.question_rewriter import (
 )
 
 # =========================
-# Load Once
+# Search Data
 # =========================
 
-index = load_index(
-    "data/vector_store/medical_index.faiss"
-)
+def reload():
+    """Load the index from disk. Call after adding a PDF."""
+    global _store
+    with STORE_LOCK:
+        index, metadata = load_store()
+        _store = (index, metadata, build_bm25(metadata))
 
-metadata = load_metadata(
-    "data/vector_store/metadata.pkl"
-)
 
-
-bm25 = build_bm25(
-    metadata
-)
+reload()
 
 # =========================
 # Main Pipeline
@@ -89,6 +85,10 @@ def ask_question(
     retrieval_start = time.time()
     all_indices = set()
 
+    # One snapshot, so a reload mid-question cannot mix old and new data
+    index, metadata, bm25 = _store
+    allowed = visible_ids(metadata, user_id)
+
     for query in expanded_queries:
 
         query_embedding = get_embedding(
@@ -98,19 +98,22 @@ def ask_question(
         distances, faiss_indices = search_faiss(
             index,
             query_embedding,
-            top_k=10
+            top_k=10,
+            allowed=allowed
         )
 
         for idx in faiss_indices[0]:
 
-            all_indices.add(
-                int(idx)
-            )
+            if idx >= 0:
+                all_indices.add(
+                    int(idx)
+                )
 
         bm25_indices = search_bm25(
             bm25,
             query,
-            top_k=10
+            top_k=10,
+            allowed=allowed
         )
 
         for idx in bm25_indices:
@@ -123,25 +126,7 @@ def ask_question(
     # Indices -> Chunks
     # =========================
 
-    retrieved_chunks = []
-
-    for idx in all_indices:
-
-        # Defensive validation: skip invalid indices
-        if idx >= len(metadata):
-            print(f"[WARNING] Skipping invalid index {idx} (metadata count: {len(metadata)})")
-            continue
-
-        chunk = metadata[idx]
-
-        # User isolation: filter by user_id if provided
-        # Chunks with user_id=None are public and accessible to all users
-        if user_id is not None:
-            chunk_user_id = chunk.get("user_id")
-            if chunk_user_id is not None and chunk_user_id != user_id:
-                continue
-
-        retrieved_chunks.append(chunk)
+    retrieved_chunks = [metadata[idx] for idx in all_indices]
 
     # =========================
     # Reranking
@@ -183,9 +168,12 @@ def ask_question(
 
     print("[GENERATION] Generating answer with Gemini")
     generation_start = time.time()
-    answer = generate_answer(
-        prompt
-    )
+    if context_chunks:
+        answer = generate_answer(
+            prompt
+        )
+    else:
+        answer = "I found no passages about this in the documents."
     generation_end = time.time()
     generation_time = generation_end - generation_start
 

@@ -3,27 +3,18 @@ from src.generation.gemini_client import generate_answer
 
 def expand_query(question):
 
-    # Check if it's a definition-style question
-    is_definition = question.lower().startswith("what is") or question.lower().startswith("what are")
+    lowered = question.lower()
 
-    if is_definition:
-        # For definition questions, add specific definition-focused queries
-        definition_queries = []
-        
-        # Extract the term being defined
-        if "what is" in question.lower():
-            term = question.lower().replace("what is", "").replace("?", "").strip()
-            definition_queries.append(f"{term} definition")
-            definition_queries.append(f"{term} defined as")
-            definition_queries.append(f"definition of {term}")
-        elif "what are" in question.lower():
-            term = question.lower().replace("what are", "").replace("?", "").strip()
-            definition_queries.append(f"{term} definition")
-            definition_queries.append(f"{term} defined as")
-            definition_queries.append(f"definition of {term}")
-        
-        # Use these as the expanded queries
-        return [question] + definition_queries[:3]
+    # Definition questions get fixed definition searches
+    for prefix in ("what is ", "what are "):
+        if lowered.startswith(prefix):
+            term = lowered[len(prefix):].replace("?", "").strip()
+            return [
+                question,
+                f"{term} definition",
+                f"{term} defined as",
+                f"definition of {term}"
+            ]
 
     # For non-definition questions, use Gemini to generate queries
     prompt = f"""
@@ -43,16 +34,9 @@ Question:
 
     response = generate_answer(prompt)
 
-    if response == "Gemini request failed.":
+    if not response:
         return [question]
 
-    queries = [question]
-
-    for line in response.split("\n"):
-
-        line = line.strip()
-
-        if line:
-            queries.append(line)
-
-    return queries
+    return [question] + [
+        line.strip() for line in response.split("\n") if line.strip()
+    ]

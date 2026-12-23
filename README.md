@@ -27,31 +27,32 @@ question + chat history
 | Search | FAISS (exact L2) and BM25 |
 | Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
 | App | Streamlit |
-| Database | PostgreSQL with SQLAlchemy |
+| Database | SQLite with SQLAlchemy (PostgreSQL also works) |
 
 The app also has accounts with bcrypt-hashed passwords, saved chat history, PDF upload, answer feedback,
 and query analytics. Uploaded PDFs are visible only to the user who added them.
 
 ## Run it
 
-You need Python, PostgreSQL and a Gemini API key.
+You need Python and a Gemini API key.
 
 ```
 pip install -r requirements.txt
-cp .env.example .env            # add your API key and database URL
+cp .env.example .env            # add your API key
 python create_tables.py         # create the database tables
-python -m src.build_kb          # index the PDFs in data/raw
+python -m src.build_kb          # index data/raw and any uploads
 streamlit run app.py
 ```
 
-Run the tests with `pytest`. They need no database, API key or model download.
+Run the tests with `pytest`. They need no database file, API key or model download.
 
 ## Known limits
 
-- A newly uploaded PDF becomes searchable after the app restarts, because the index is loaded once at startup.
-- Deleting a PDF removes the file, but its text stays searchable until the index is rebuilt.
-- Rebuilding the index makes every PDF in `data/raw`, including uploads, visible to all users.
-- The confidence score is the average reranker score. It ranks passages and is not a probability.
+- Deleting a PDF removes the file, but its text stays searchable until the index is rebuilt
+  with `python -m src.build_kb` and the app is restarted.
+- PDFs in `data/raw` are visible to all users. Uploads are kept in `data/uploads` and stay private.
+- To use PostgreSQL, set `DATABASE_URL` in `.env` and run `create_tables.py` again. Data is not copied over.
+- Run one app process, and do not rebuild the index while someone is uploading.
 - Answer quality has not been measured on a labelled question set yet.
 
 ## Layout

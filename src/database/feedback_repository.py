@@ -22,23 +22,3 @@ def save_feedback(user_id, chat_id, is_positive):
         raise e
     finally:
         session.close()
-
-
-def get_feedback_by_chat(chat_id):
-    """Get feedback for a specific chat."""
-    session = Session()
-    try:
-        feedback = session.query(Feedback).filter_by(chat_id=chat_id).first()
-        return feedback
-    finally:
-        session.close()
-
-
-def get_user_feedback(user_id):
-    """Get all feedback from a user."""
-    session = Session()
-    try:
-        feedback_list = session.query(Feedback).filter_by(user_id=user_id).all()
-        return feedback_list
-    finally:
-        session.close()
