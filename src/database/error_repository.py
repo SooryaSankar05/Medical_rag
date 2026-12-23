@@ -23,23 +23,3 @@ def log_error(user_id, error_type, error_message, stack_trace=None):
         raise e
     finally:
         session.close()
-
-
-def get_recent_errors(limit=10):
-    """Get recent error logs."""
-    session = Session()
-    try:
-        errors = session.query(ErrorLog).order_by(ErrorLog.created_at.desc()).limit(limit).all()
-        return errors
-    finally:
-        session.close()
-
-
-def get_user_errors(user_id, limit=10):
-    """Get recent errors for a specific user."""
-    session = Session()
-    try:
-        errors = session.query(ErrorLog).filter_by(user_id=user_id).order_by(ErrorLog.created_at.desc()).limit(limit).all()
-        return errors
-    finally:
-        session.close()

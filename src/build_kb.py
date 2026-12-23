@@ -1,68 +1,59 @@
 from pathlib import Path
 
-from src.ingestion.pdf_loader import extract_text_from_pdf
+from sqlalchemy.orm import Session
+
 from src.chunking.text_splitter import split_text
-
-from src.embeddings.chunk_embedder import (
-    create_chunk_embeddings
-)
-
-from src.retrieval.faiss_store import (
-    build_faiss_index,
-    save_index
-)
-
-from src.retrieval.metadata_store import (
-    save_metadata
-)
+from src.database.db import engine
+from src.database.models import Document
+from src.embeddings.chunk_embedder import create_chunk_embeddings
+from src.ingestion.pdf_loader import extract_text_from_pdf
 from src.preprocessing.cleaner import remove_references
+from src.retrieval.faiss_store import build_faiss_index
+from src.retrieval.metadata_store import STORE_LOCK, save_store
 
-all_chunks = []
+with Session(engine) as session:
+    uploads = [
+        (Path(doc.filepath), doc.user_id)
+        for doc in session.query(Document).order_by(Document.id)
+    ]
 
-pdf_folder = Path("data/raw")
+# Older versions saved uploads in data/raw: those stay private too
+upload_paths = {path.resolve() for path, _ in uploads}
 
-pdf_files = list(pdf_folder.glob("*.pdf"))
+pdf_files = [
+    (path, None)
+    for path in sorted(Path("data/raw").glob("*.pdf"))
+    if path.resolve() not in upload_paths
+] + uploads
 
 print(f"Found {len(pdf_files)} PDFs\n")
 
-for pdf in pdf_files:
+all_chunks = []
+
+for pdf, user_id in pdf_files:
+
+    if not pdf.exists():
+        print(f"Skipping missing file: {pdf}")
+        continue
 
     print(f"Processing: {pdf.name}")
 
-    pages = extract_text_from_pdf(str(pdf))
-    pages = remove_references(pages)
+    pages = remove_references(extract_text_from_pdf(str(pdf)))
 
-    chunks = split_text(
-        pages,
-        pdf.name,
-        start_chunk_id=len(all_chunks),
-        user_id=None  # Existing docs are public (accessible to all users)
+    all_chunks.extend(
+        split_text(
+            pages,
+            pdf.name,
+            start_chunk_id=len(all_chunks),
+            user_id=user_id
+        )
     )
-
-    all_chunks.extend(chunks)
 
 print(f"\nTotal Chunks: {len(all_chunks)}")
 
-embeddings = create_chunk_embeddings(
-    all_chunks
-)
+index = build_faiss_index(create_chunk_embeddings(all_chunks))
 
-print(f"Total Embeddings: {len(embeddings)}")
-
-index = build_faiss_index(
-    embeddings
-)
-
-Path("data/vector_store").mkdir(parents=True, exist_ok=True)
-
-save_index(
-    index,
-    "data/vector_store/medical_index.faiss"
-)
-
-save_metadata(
-    all_chunks,
-    "data/vector_store/metadata.pkl"
-)
+with STORE_LOCK:
+    save_store(index, all_chunks)
 
 print("\nKnowledge Base Created Successfully")

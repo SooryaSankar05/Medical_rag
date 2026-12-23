@@ -35,7 +35,7 @@ Return only the rewritten question.
         prompt
     )
 
-    if rewritten == "Gemini request failed.":
+    if not rewritten:
         return question
 
     return rewritten.strip()

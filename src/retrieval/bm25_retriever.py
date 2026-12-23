@@ -40,7 +40,8 @@ def build_bm25(metadata):
 def search_bm25(
     bm25,
     query,
-    top_k=5
+    top_k=5,
+    allowed=None
 ):
 
     query = query.lower()
@@ -62,7 +63,7 @@ def search_bm25(
     )
 
     ranked_indices = sorted(
-        range(len(scores)),
+        range(len(scores)) if allowed is None else allowed,
         key=lambda i: scores[i],
         reverse=True
     )

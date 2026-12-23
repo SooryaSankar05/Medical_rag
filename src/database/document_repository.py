@@ -83,26 +83,9 @@ def delete_document(document_id, user_id):
             if os.path.exists(filepath):
                 os.remove(filepath)
 
-            # TODO: Future phases must also clean up:
-            # - chunks associated with this document
-            # - embeddings for those chunks
-            # - retrieval metadata
-            # - vector entries in FAISS index
+            # shortcut: the text stays in the index until build_kb runs again
 
             return True
         except SQLAlchemyError as e:
             session.rollback()
             raise e
-
-
-def get_document_by_id(document_id):
-
-    with Session(engine) as session:
-
-        document = session.query(
-            Document
-        ).filter(
-            Document.id == document_id
-        ).first()
-
-        return document

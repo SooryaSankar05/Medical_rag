@@ -1,0 +1,18 @@
+[client]
+toolbarMode = "viewer"
+
+[theme]
+baseRadius = "medium"
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#0f766e"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eef6f5"
+textColor = "#16302d"
+
+[theme.dark]
+primaryColor = "#2a9d90"
+backgroundColor = "#0f1716"
+secondaryBackgroundColor = "#1a2625"
+textColor = "#e3eeec"
